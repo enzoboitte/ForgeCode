@@ -995,7 +995,7 @@ impl HermesPanel {
                             .when(matches!(status.as_str(), "pending" | "in_progress"), |el| el.child(Spinner::new().xsmall())),
                     )
                     .when(!output.is_empty(), |el| {
-                        el.child(div().ml_5().p_1().rounded_sm().bg(theme.background).text_xs().font_family("Menlo").text_color(theme.muted_foreground).max_h(px(120.)).overflow_hidden().child(output.clone()))
+                        el.child(div().ml_5().p_1().rounded_sm().bg(theme.background).text_xs().font_family(theme.mono_font_family.clone()).text_color(theme.muted_foreground).max_h(px(120.)).overflow_hidden().child(output.clone()))
                     })
                     .into_any_element()
             }
@@ -1035,7 +1035,7 @@ impl HermesPanel {
                         }),
                 );
                 if !command.is_empty() {
-                    card = card.child(div().p_1().rounded_sm().bg(theme.background).font_family("Menlo").whitespace_normal().child(format!("$ {command}")));
+                    card = card.child(div().p_1().rounded_sm().bg(theme.background).font_family(theme.mono_font_family.clone()).whitespace_normal().child(format!("$ {command}")));
                 }
                 if let Some((path, old, new)) = diff {
                     card = card.child(render_diff(path, old, new, cx));
@@ -1110,7 +1110,7 @@ impl HermesPanel {
                 .gap_2()
                 .p_4()
                 .child(h_flex().gap_2().text_sm().child(Spinner::new().small()).child(t("Installing Hermes…")))
-                .child(v_flex().text_xs().font_family("Menlo").text_color(theme.muted_foreground).children(lines.iter().map(|l| div().truncate().child(l.clone()))))
+                .child(v_flex().text_xs().font_family(theme.mono_font_family.clone()).text_color(theme.muted_foreground).children(lines.iter().map(|l| div().truncate().child(l.clone()))))
                 .into_any_element(),
             State::Starting => h_flex().gap_2().p_4().text_sm().text_color(theme.muted_foreground).child(Spinner::new().small()).child(t("Starting Hermes…")).into_any_element(),
             State::Failed(e) => block(IconName::TriangleAlert, e.clone())
@@ -1232,7 +1232,7 @@ fn render_diff(path: &str, old: &str, new: &str, cx: &App) -> impl IntoElement {
     }
     v_flex()
         .child(div().text_color(theme.muted_foreground).child(path.to_string()))
-        .child(v_flex().rounded_sm().bg(theme.background).font_family("Menlo").overflow_hidden().max_h(px(240.)).children(rows))
+        .child(v_flex().rounded_sm().bg(theme.background).font_family(theme.mono_font_family.clone()).overflow_hidden().max_h(px(240.)).children(rows))
 }
 
 impl HermesPanel {
@@ -1273,7 +1273,7 @@ impl HermesPanel {
                         h_flex()
                             .gap_1()
                             .text_xs()
-                            .child(div().flex_none().font_family("Menlo").text_color(theme.muted_foreground).child(branch.clone()))
+                            .child(div().flex_none().font_family(theme.mono_font_family.clone()).text_color(theme.muted_foreground).child(branch.clone()))
                             .child(div().flex_none().text_color(color).child(icon))
                             .child(div().flex_1().min_w_0().truncate().font_weight(if root_node { FontWeight::MEDIUM } else { FontWeight::NORMAL }).child(node.title.clone()))
                             .child(div().flex_none().text_color(theme.muted_foreground).child(short_model(&node.model))),

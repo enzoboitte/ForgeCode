@@ -205,6 +205,12 @@ pub trait CompletionProvider {
         None
     }
 
+    /// ForgeCode patch: the item as it should go in once the server resolved it (servers such as
+    /// rust-analyzer only give a completion's import then). `None`: insert it as it is.
+    fn resolve_before_insert(&self, _item: &CompletionItem, _text: &Rope, _cx: &mut App) -> Option<Task<CompletionItem>> {
+        None
+    }
+
     fn resolve_completions(
         &self,
         _completion_indices: Vec<usize>,

@@ -176,7 +176,8 @@ async fn resolve_imports(lsp: &LspClient, query: &str, mut items: Vec<Completion
         };
         if let Ok(value) = smol::future::or(resolve, timeout).await {
             if let Ok(resolved) = serde_json::from_value::<CompletionItem>(value) {
-                items[ix].additional_text_edits = resolved.additional_text_edits;
+                // Empty rather than None: resolved, needing no import.
+                items[ix].additional_text_edits = resolved.additional_text_edits.or(Some(vec![]));
                 if items[ix].documentation.is_none() {
                     items[ix].documentation = resolved.documentation;
                 }
@@ -210,7 +211,11 @@ fn without_arguments(mut item: CompletionItem, next: Option<char>) -> Completion
 /// Fold a completion's import edits (above it, as servers put them) into its own edit, so the
 /// editor applies both in one step (one undo) and the cursor still lands after the name.
 pub fn merge_imports(mut item: CompletionItem, text: &Rope) -> CompletionItem {
-    let Some(adds) = item.additional_text_edits.take().filter(|a| !a.is_empty()) else { return item };
+    if item.additional_text_edits.as_ref().is_none_or(|a| a.is_empty()) {
+        return item;
+    }
+    // Left empty (not None) once merged: the item counts as resolved and is not asked again.
+    let adds = item.additional_text_edits.replace(vec![]).unwrap_or_default();
     let (main_range, main_text) = match &item.text_edit {
         Some(CompletionTextEdit::Edit(e)) => (e.range, e.new_text.clone()),
         Some(CompletionTextEdit::InsertAndReplace(e)) => (e.replace, e.new_text.clone()),
@@ -357,6 +362,28 @@ impl CompletionProvider for CodeIntel {
             // Nothing left in a truncated list: the server may know more, wait for it.
         }
         cx.background_spawn(async move { Ok(finish(request.await)) })
+    }
+
+    fn resolve_before_insert(&self, item: &CompletionItem, text: &Rope, cx: &mut App) -> Option<Task<CompletionItem>> {
+        if item.additional_text_edits.is_some() || item.data.is_none() {
+            return None;
+        }
+        let lsp = self.lsp.clone()?;
+        let (mut item, text) = (item.clone(), text.clone());
+        Some(cx.background_spawn(async move {
+            let Ok(params) = serde_json::to_value(&item) else { return item };
+            let timeout = async {
+                smol::Timer::after(std::time::Duration::from_secs(1)).await;
+                Err(anyhow::anyhow!("timeout"))
+            };
+            if let Ok(value) = smol::future::or(lsp.request("completionItem/resolve", params), timeout).await
+                && let Ok(resolved) = serde_json::from_value::<CompletionItem>(value)
+            {
+                item.additional_text_edits = resolved.additional_text_edits;
+                item = merge_imports(item, &text);
+            }
+            item
+        }))
     }
 
     fn inline_completion(&self, _: &Rope, _: usize, _: InlineCompletionContext, _: &mut Window, _: &mut App) -> Task<Result<InlineCompletionResponse>> {

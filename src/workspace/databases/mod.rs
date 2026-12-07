@@ -510,7 +510,7 @@ pub fn confirm_agent_change(request: Value, answer: smol::channel::Sender<bool>,
             .child(
                 v_flex()
                     .gap_3()
-                    .child(div().p_2().rounded_md().bg(theme.secondary).font_family("Menlo").text_xs().whitespace_normal().child(sql.clone()))
+                    .child(div().p_2().rounded_md().bg(theme.secondary).font_family(theme.mono_font_family.clone()).text_xs().whitespace_normal().child(sql.clone()))
                     .child(
                         h_flex()
                             .justify_end()

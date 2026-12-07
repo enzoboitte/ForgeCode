@@ -316,8 +316,25 @@ impl CompletionMenu {
         let range = self.trigger_start_offset.unwrap_or(self.offset)..self.offset;
 
         let editor = self.editor.clone();
-
+        // Not resolved yet (no import known): ask the server first, then insert name and import
+        // in one edit. Typing meanwhile wins: the item then goes in as it was.
         cx.spawn_in(window, async move |_, cx| {
+            // Asked from here, not before: the editor may be the one calling us.
+            let resolving = editor
+                .update(cx, |e, cx| {
+                    let text = e.text().clone();
+                    e.lsp().completion_provider.clone().and_then(|p| p.resolve_before_insert(&item, &text, cx)).map(|task| (task, text))
+                })
+                .ok()
+                .flatten();
+            let item = match resolving {
+                Some((task, text)) => {
+                    let resolved = task.await;
+                    let unchanged = editor.update(cx, |e, _| e.text().to_string() == text.to_string()).unwrap_or(false);
+                    if unchanged { resolved } else { item }
+                }
+                None => item,
+            };
             editor.update_in(cx, |editor, window, cx| {
                 // A snippet goes in as plain text, then the cursor goes to its first stop.
                 if item.insert_text_format == Some(lsp_types::InsertTextFormat::SNIPPET) {

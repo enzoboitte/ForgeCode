@@ -552,7 +552,7 @@ impl Workspace {
                                 .child(div().text_color(theme.muted_foreground).line_clamp(2).child(message))
                                 // What was there before, struck out in red.
                                 .child(
-                                    v_flex().max_h(px(120.)).overflow_hidden().rounded_sm().bg(theme.danger.opacity(0.08)).p_1().font_family("Menlo")
+                                    v_flex().max_h(px(120.)).overflow_hidden().rounded_sm().bg(theme.danger.opacity(0.08)).p_1().font_family(theme.mono_font_family.clone())
                                         .children(original.lines().take(8).map(|l| div().whitespace_nowrap().text_color(theme.danger).line_through().child(l.to_string()))),
                                 )
                                 .child(

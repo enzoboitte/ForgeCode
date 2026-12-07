@@ -471,7 +471,7 @@ pub fn confirm_sql(hub: Entity<DbHub>, conn: String, sql: String, window: &mut W
         dialog.title(t("Run this change?")).w(px(560.)).child(
             v_flex()
                 .gap_3()
-                .child(div().p_2().rounded_md().bg(theme.secondary).font_family("Menlo").text_xs().whitespace_normal().child(shown.clone()))
+                .child(div().p_2().rounded_md().bg(theme.secondary).font_family(theme.mono_font_family.clone()).text_xs().whitespace_normal().child(shown.clone()))
                 .child(
                     h_flex()
                         .justify_end()

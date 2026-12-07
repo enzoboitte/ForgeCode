@@ -1,6 +1,6 @@
 //! Per-language knowledge: highlighter name, language server and run command.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::plugins::Plugins;
 
@@ -211,6 +211,36 @@ pub fn include_flags(root: &Path) -> String {
 /// What language servers read through `workspace/configuration` (and `initializationOptions`):
 /// the type checking level of each language in each server's own terms, the project's Python
 /// interpreter, and clangd's flags for projects without `compile_commands.json`.
+/// Crates rust-analyzer would not find on its own: it only looks for `Cargo.toml` in the opened
+/// folder and the one below. Deeper ones (a crate in `games/demo/`) are listed for it, the
+/// top-most of each tree only (a workspace brings its members). Empty: let it discover.
+fn cargo_projects(root: &Path) -> Vec<String> {
+    let has = |d: &Path| d.join("Cargo.toml").is_file();
+    let children = || std::fs::read_dir(root).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir());
+    if has(root) || children().any(|d| has(&d)) {
+        return vec![];
+    }
+    let mut found: Vec<PathBuf> = vec![];
+    let mut dirs: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
+    while let Some((dir, depth)) = dirs.pop() {
+        if has(&dir) {
+            found.push(dir.join("Cargo.toml"));
+            continue;
+        }
+        if depth >= 5 {
+            continue;
+        }
+        for d in std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
+            let name = d.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if !name.starts_with('.') && !matches!(name, "target" | "node_modules" | "build") {
+                dirs.push((d, depth + 1));
+            }
+        }
+    }
+    found.sort();
+    found.iter().map(|p| p.display().to_string()).collect()
+}
+
 pub fn server_settings(settings: &crate::settings::Settings, root: &Path) -> serde_json::Value {
     let level = |lang: &str| settings.lang(lang).type_checking;
     let python = project_python(&settings.lang("python"), root).map(|p| p.display().to_string()).unwrap_or_default();
@@ -243,7 +273,10 @@ pub fn server_settings(settings: &crate::settings::Settings, root: &Path) -> ser
             "argumentCount": php != "off",
         }},
         // rust-analyzer: clippy's lints on save, like VS Code's usual setup.
-        "rust-analyzer": {"check": {"command": if crate::lsp::install::which("cargo-clippy").is_some() { "clippy" } else { "check" }}},
+        "rust-analyzer": {
+            "check": {"command": if crate::lsp::install::which("cargo-clippy").is_some() { "clippy" } else { "check" }},
+            "linkedProjects": cargo_projects(root),
+        },
         // gopls: staticcheck's extra analyses.
         "gopls": {"staticcheck": true},
         // clangd: include paths for files no compile_commands.json describes.
@@ -536,6 +569,20 @@ mod tests {
     fn detects_core_languages() {
         let p = Plugins::default();
         assert_eq!(detect(Path::new("a/main.rs"), &p).server, vec!["rust-analyzer"]);
+        // Crates deeper than rust-analyzer looks are listed for it; a workspace hides its members.
+        let root = std::env::temp_dir().join(format!("forge-cargo-find-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for d in ["games/demo/src", "tools/ws/member", "tools/ws/target/x"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        for f in ["games/demo/Cargo.toml", "tools/ws/Cargo.toml", "tools/ws/member/Cargo.toml", "tools/ws/target/x/Cargo.toml"] {
+            std::fs::write(root.join(f), "").unwrap();
+        }
+        let found = cargo_projects(&root);
+        assert_eq!(found, [root.join("games/demo/Cargo.toml").display().to_string(), root.join("tools/ws/Cargo.toml").display().to_string()]);
+        std::fs::write(root.join("Cargo.toml"), "").unwrap();
+        assert!(cargo_projects(&root).is_empty(), "found by rust-analyzer itself");
+        std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(detect(Path::new("x.hpp"), &p).highlight, "cpp");
         assert_eq!(detect(Path::new("x.tsx"), &p).lsp_id, "typescriptreact");
         assert_eq!(detect(Path::new("x.php"), &p).server, vec!["intelephense", "--stdio"]);

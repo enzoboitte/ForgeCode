@@ -435,4 +435,58 @@ mod tests {
         assert!(types.iter().any(|l| l.contains("Circle")), "class of the library");
         std::fs::remove_dir_all(root).unwrap();
     }
+
+    /// Real rust-analyzer on a Cargo project: a function of another module and a std type are
+    /// offered while typing, with the `use` they need. `cargo test -- --ignored rust_analyzer_completes`.
+    #[test]
+    #[ignore]
+    fn rust_analyzer_completes_other_modules() {
+        use super::LspClient;
+        let root = std::env::temp_dir().join(format!("forge-ra-lsp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        // The crate sits two folders below the opened one, where rust-analyzer does not look.
+        let krate = root.join("games/demo");
+        std::fs::create_dir_all(krate.join("src")).unwrap();
+        let root = root.canonicalize().unwrap();
+        let krate = root.join("games/demo");
+        std::fs::write(krate.join("Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n").unwrap();
+        std::fs::write(krate.join("src/util.rs"), "pub fn compute_total(a: i32) -> i32 { a }\n").unwrap();
+        let main = krate.join("src/main.rs");
+        let text = "mod util;\nfn main() {\n    compute_to\n}\n";
+        std::fs::write(&main, text).unwrap();
+        let lang = crate::language::detect(&main, &crate::plugins::Plugins::default());
+        let argv = crate::lsp::install::resolve(&lang.server).unwrap();
+        let settings = crate::language::server_settings(&crate::settings::Settings::default(), &root);
+        eprintln!("ARGV {argv:?} SETTINGS {settings}");
+        let (tx, _rx) = smol::channel::unbounded();
+        let client = LspClient::start(&argv, &root, tx, settings).unwrap();
+        client.did_open(&main, "rust", text);
+        let mut found = None;
+        for attempt in 0..60 {
+            let v = smol::block_on(client.request("textDocument/completion", serde_json::json!({"textDocument": {"uri": super::uri(&main)}, "position": {"line": 2, "character": 14}}))).unwrap();
+            let items = v["items"].as_array().cloned().or_else(|| v.as_array().cloned()).unwrap_or_default();
+            if attempt % 5 == 0 {
+                eprintln!("TRY {attempt}: {} items, incomplete={} {:?}", items.len(), v["isIncomplete"], items.iter().map(|i| i["label"].as_str().unwrap_or("").to_string()).take(8).collect::<Vec<_>>());
+            }
+            if let Some(i) = items.iter().find(|i| i["label"].as_str().is_some_and(|l| l.starts_with("compute_total"))) {
+                found = Some(i.clone());
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        for prefix in ["c", "co", "com", "comp", "Has"] {
+            let t = format!("mod util;\nfn main() {{\n    {prefix}\n}}\n");
+            client.sync(&main, &t);
+            let v = smol::block_on(client.request("textDocument/completion", serde_json::json!({"textDocument": {"uri": super::uri(&main)}, "position": {"line": 2, "character": 4 + prefix.len()}}))).unwrap();
+            let items = v["items"].as_array().cloned().unwrap_or_default();
+            let has = |n: &str| items.iter().any(|i| i["label"].as_str().is_some_and(|l| l.starts_with(n)));
+            eprintln!("PREFIX {prefix:5} {} items incomplete={} compute_total={} HashMap={}", items.len(), v["isIncomplete"], has("compute_total"), has("HashMap"));
+        }
+        client.sync(&main, text);
+                let item = found.expect("compute_total from another module");
+        let item = if item["additionalTextEdits"].is_null() { smol::block_on(client.request("completionItem/resolve", item.clone())).unwrap() } else { item };
+        eprintln!("EDITS {}", item["additionalTextEdits"]);
+        assert!(item["additionalTextEdits"].to_string().contains("use"), "the import comes with it");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

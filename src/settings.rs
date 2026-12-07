@@ -116,7 +116,7 @@ impl Default for Settings {
             dark_theme: SOFT_DARK.into(),
             ui_font_size: 14.,
             editor_font_size: 14.,
-            editor_font_family: "Menlo".into(),
+            editor_font_family: default_mono_font().into(),
             tab_size: 4,
             soft_wrap: false,
             format_on_save: false,
@@ -366,6 +366,22 @@ pub fn apply_theme(cx: &mut App) {
     theme.font_size = px(s.ui_font_size);
     theme.mono_font_size = px(s.editor_font_size);
     theme.mono_font_family = s.editor_font_family.clone().into();
+    // A font this system lacks (Menlo, the old default, on Windows) falls back to a proportional
+    // one: characters of uneven width. Use the system's monospace font instead.
+    if !cx.text_system().all_font_names().iter().any(|n| n.eq_ignore_ascii_case(&s.editor_font_family)) {
+        Theme::global_mut(cx).mono_font_family = default_mono_font().into();
+    }
+}
+
+/// A monospace font every install of this system has.
+pub fn default_mono_font() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Menlo"
+    } else if cfg!(windows) {
+        "Consolas"
+    } else {
+        "DejaVu Sans Mono"
+    }
 }
 
 #[cfg(test)]
